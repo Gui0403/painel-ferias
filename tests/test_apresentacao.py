@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 
 from ferias.apresentacao import PERIODOS, filtrar_pessoas, preparar_painel
-from ferias.dominio import ALERTA_RESTANTE_NEGATIVO, processar_pessoa
+from ferias.dominio import processar_pessoa
 
 
 DIA = date(2026, 12, 10)
@@ -25,10 +25,13 @@ class TesteApresentacao(unittest.TestCase):
         self.assertEqual(filtrar_pessoas(self.pessoas, " "), self.pessoas)
         self.assertEqual(filtrar_pessoas(self.pessoas, "desconhecido"), [])
 
-    def test_busca_filtra_as_listas_e_mantem_visiveis_os_alertas(self):
+    def test_busca_filtra_as_listas_e_os_alertas(self):
         painel = preparar_painel(self.pessoas, DIA, "iris")
         self.assertEqual(tuple(map(len, painel.movimentos)), (1, 0))
-        self.assertEqual(painel.alertas, [("Pessoa de Exemplo", ALERTA_RESTANTE_NEGATIVO)])
+        self.assertEqual(painel.alertas, [])
+        self.assertEqual(preparar_painel(self.pessoas, DIA, "exemplo").alertas, [
+            ("Pessoa de Exemplo", "Restante negativo: -1 dia. Confira parcelas e descontos.")
+        ])
 
     def test_apresentacao_das_datas_parcela_e_saldos(self):
         painel = preparar_painel(self.pessoas, DIA)
@@ -93,7 +96,9 @@ class TesteApresentacao(unittest.TestCase):
         painel = preparar_painel(pessoas, DIA, periodo=PERIODOS[2])
         self.assertEqual([titulo for titulo, _ in painel.situacao[0]], ["Sem parcelas", "No futuro"])
         self.assertEqual(painel.situacao[1], [("Terminou com desconto", "Descontos: 15 dias · Restante: 0 dias")])
-        self.assertEqual(painel.alertas, [("Desconto acima do limite", ALERTA_RESTANTE_NEGATIVO)])
+        self.assertEqual(painel.alertas, [
+            ("Desconto acima do limite", "Restante negativo: -3 dias. Confira parcelas e descontos.")
+        ])
         filtrado = preparar_painel(pessoas, DIA, "futuro")
         self.assertEqual([titulo for titulo, _ in filtrado.situacao[0]], ["No futuro"])
         self.assertEqual(filtrado.situacao[1], [])
@@ -105,4 +110,30 @@ class TesteApresentacao(unittest.TestCase):
         self.assertEqual(painel.alertas, [
             ("Lia Fictícia", "1ª parcela e 2ª parcela com datas sobrepostas.")
         ])
+
+    def test_apresentacao_divergente_mostra_datas_e_dias(self):
+        registro = pessoa("Aline Fictícia", (15, "10/01/2027", "26/01/2027"))
+        self.assertEqual(preparar_painel([registro], DIA).alertas, [
+            ("Aline Fictícia", "1ª parcela com apresentação divergente: início em 10/01/2027, "
+             "15 dias, apresentação registrada em 26/01/2027; o esperado seria 25/01/2027.")
+        ])
+
+    def test_nome_vazio_tem_linha_apenas_como_referencia(self):
+        registro = processar_pessoa(8, "FICT-008", "  ", [(30, DIA, "09/01/2027")], 3)
+        self.assertEqual(preparar_painel([registro], DIA, "sem nome").alertas, [
+            ("Pessoa sem nome na tabela", "Restante negativo: -3 dias. Confira parcelas e descontos.",
+             "Linha 8 na tabela.")
+        ])
+
+    def test_ordena_por_nome_e_tipo_e_diferencia_homonimos(self):
+        zelia = pessoa("Zélia Fictícia", (30, DIA, "10/01/2027"), dispensa=3)
+        ana_marco = pessoa("Ana Fictícia", (30, "01/03/2027", "31/03/2027"), dispensa=3)
+        ana_janeiro = pessoa("Ana Fictícia", (30, "01/01/2027", "31/01/2027"), dispensa=3)
+        alertas = preparar_painel([zelia, ana_marco, ana_janeiro], DIA).alertas
+        self.assertEqual([nome for nome, _ in alertas],
+                         ["Ana Fictícia", "Ana Fictícia", "Zélia Fictícia", "Zélia Fictícia"])
+        self.assertIn("1ª parcela: início 01/01/2027", alertas[0][1])
+        self.assertIn("1ª parcela: início 01/03/2027", alertas[1][1])
+        self.assertIn("apresentação divergente", alertas[2][1])
+        self.assertTrue(alertas[3][1].startswith("Restante negativo:"))
 

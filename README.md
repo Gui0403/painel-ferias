@@ -1,75 +1,60 @@
 # Painel Diário de Férias
 
-> **Prévia em validação prática.** Este projeto ainda não é uma versão final. Ele será usado com uma tabela real, corrigido a partir desse uso e só depois empacotado para Windows e Linux.
+> **Prévia em validação prática.** A leitura do perfil ODS foi conferida localmente. A validação em uma distribuição Linux e o empacotamento para Windows e Linux seguem pendentes. A prévia ainda não oferece executáveis.
 
-Painel local em Python e PySide6 para acompanhar férias a partir de uma tabela Excel ou CSV que fica na mesma pasta do sistema. A leitura é local e somente leitura: o painel não altera a planilha e não envia dados para a internet.
+Painel local em Python e PySide6 para acompanhar férias a partir de uma planilha na pasta do projeto. O seletor aceita OpenDocument (`.ods`), Excel (`.xlsx` e `.xlsm`) e CSV (`.csv`). A leitura é somente leitura e os dados da planilha ficam no computador.
 
 ![Prévia do painel com dados fictícios](docs/painel-exemplo.png)
 
-## Recursos atuais
+## O que o painel mostra
 
-- Filtro **Hoje**, **Nesta semana** e **Neste mês**, sempre pela data do evento.
-- Listas de quem está **entrando de férias** e de quem está **apresentando-se de férias**.
-- Seção de situação no ano: quem ainda não tirou férias e quem já terminou.
-- Seletor de tabela da pasta, útil para alternar entre anos como 2025 e 2026.
-- Cartões limpos, sem matrícula, mostrando parcela, datas, descontos e restante.
-- Alertas em linguagem simples para datas sobrepostas, restante negativo e outras inconsistências.
-- Busca por nome sem reler a tabela.
-- Paleta verde-musgo e layout pensado para pouca poluição visual.
+- Entradas e apresentações filtradas pela data do evento, com as opções **Hoje**, **Nesta semana** e **Neste mês**.
+- Situação no ano, com as listas de quem ainda não tirou férias e de quem já terminou.
+- Cartões com nome, parcela, datas e restante. Descontos e recompensas positivas aparecem separadamente.
+- Alertas em linguagem simples, com nome em destaque e sem matrícula. A busca por nome filtra as listas e os alertas sem reler a planilha.
 
-## Como a tabela é lida
+## Formato da planilha
 
-A estrutura atual espera uma linha por pessoa, com matrícula, nome, três blocos de parcela lado a lado e uma coluna final de dispensa por desconto em férias. Cada bloco contém dias da parcela, início das férias e apresentação.
+O mapeamento usa posições de coluna. O modelo Excel/CSV tem uma linha por pessoa e três blocos com dias, início e apresentação. O perfil ODS lê a aba `dados` a partir da linha 5, com parcelas em D–F, G–I e J–L. A coluna `DT FINAL` é a data de apresentação. O último dia de férias é o dia anterior.
 
-O término é calculado como o dia anterior à apresentação. O restante é calculado assim:
+No ODS, o desconto em AL entra no restante, calculado como 30 menos os dias das parcelas e os descontos. A recompensa em BL é exibida à parte e não é deduzida. O painel usa os valores já gravados, sem recalcular fórmulas ou consultar a aba `relatorio`. Linhas ODS sem parcelas ficam fora das listas.
 
-```text
-Restante = 30 - soma das parcelas preenchidas - descontos
-```
+Copie `config.example.json` para `config.json` na primeira execução. Se já houver uma configuração, incorpore a seção `por_formato` para usar o perfil ODS. Coloque um arquivo com estrutura compatível na pasta do projeto e escolha-o no seletor **Tabela**. Para experimentar, selecione `tabela-ferias-24-pessoas.xlsx` e a data `10/12/2026`.
 
-Os nomes das colunas podem variar; o mapeamento é feito por posição/letra de coluna na configuração local.
+## Windows
 
-## Como executar no Windows
-
-Instale o Python 3.10 ou posterior. Na pasta do projeto, copie `config.example.json` para `config.json` na primeira execução:
-
-```powershell
-Copy-Item config.example.json config.json
-```
-
-Abra `Preparar-Ambiente.cmd` com dois cliques para criar o `.venv` e instalar as dependências. Depois, abra `Iniciar-Painel-Ferias.cmd`. No PowerShell, na pasta do projeto:
+Com Python 3.10 ou posterior, rode os scripts abaixo na pasta do projeto ou abra-os com dois cliques. O primeiro prepara o `.venv` e instala as dependências de `requirements.txt`.
 
 ```powershell
 .\Preparar-Ambiente.cmd
 .\Iniciar-Painel-Ferias.cmd
 ```
 
-O iniciador usa o Python do `.venv` do projeto. As dependências diretas ficam em `requirements.txt`. Para experimentar a planilha fictícia incluída, selecione `tabela-ferias-24-pessoas.xlsx` e a data `10/12/2026`.
+## Linux
+
+Use Python 3.10 ou posterior com o módulo `venv` e uma sessão gráfica. O primeiro script prepara o `.venv-linux`, separado do ambiente Windows.
+
+```bash
+./preparar-ambiente.sh
+./iniciar-painel-ferias.sh
+```
+
+Os scripts foram conferidos em Git Bash com um ambiente simulado. A instalação e a abertura do painel em uma distribuição Linux ainda precisam ser validadas.
 
 ## Privacidade
 
-- A tabela é aberta somente para leitura.
-- Nenhum dado é enviado para a internet.
-- O repositório contém apenas exemplo e testes com pessoas fictícias.
-- Tabelas reais, `config.json` local, logs e capturas com dados reais ficam fora do Git.
-
-## Limitações da prévia
-
-- A validação com a tabela real ainda está pendente.
-- A estrutura da tabela precisa seguir o formato em blocos descrito acima ou ser mapeada na configuração.
-- Ainda não há executável `.exe` para Windows nem executável Linux publicado.
-
-## Próximos passos
-
-- Usar na prática e corrigir o que aparecer.
-- Confirmar mapeamento e contadores com a tabela real.
-- Avaliar exportação/impressão se houver necessidade.
-- Fazer os ajustes finais e empacotar para Windows e Linux após a validação.
+A planilha é aberta somente para leitura e seus dados não são enviados à internet. A tabela de demonstração, a captura e os testes usam dados fictícios. Tabelas locais, `config.json`, logs e capturas de trabalho ficam fora do Git.
 
 ## Testes
 
-Os testes usam dados fictícios e devem ser executados pelo Python do `.venv` do projeto.
+No Windows:
 
 ```powershell
 .\.venv\Scripts\python.exe -B -m unittest discover -v
+```
+
+No Linux:
+
+```bash
+./.venv-linux/bin/python -B -m unittest discover -v
 ```

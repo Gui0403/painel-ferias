@@ -21,8 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .apresentacao import PERIODOS, preparar_painel
-from .dominio import ALERTA_RESTANTE_NEGATIVO
+from .apresentacao import PERIODOS, PREFIXO_RESTANTE_NEGATIVO, preparar_painel
 from .infraestrutura import AbaAusente, ColunasInvalidas, FonteTabela
 from .tema import TEMA
 
@@ -91,7 +90,10 @@ class Secao(QFrame):
             for linha in linhas:
                 estilo = "detalhe"
                 if self.exibe_alertas:
-                    estilo = "saldoNegativo" if linha == ALERTA_RESTANTE_NEGATIVO else "atencao"
+                    if linha.startswith(PREFIXO_RESTANTE_NEGATIVO):
+                        estilo = "saldoNegativo"
+                    elif not linha.startswith("Linha "):
+                        estilo = "atencao"
                 layout.addWidget(rotulo(linha, estilo, selecionavel=True))
             self.itens.addWidget(registro)
 
@@ -310,7 +312,11 @@ class PainelFerias(QMainWindow):
             elif termo:
                 vazio = "Nenhum resultado para esta busca."
             secao.mostrar(itens, vazio)
-        self.alertas.mostrar(painel.alertas, "Nenhum alerta na tabela." if pessoas is not None
-                            else "Tabela ainda não carregada.")
+        vazio_alertas = "Nenhum alerta na tabela."
+        if pessoas is None:
+            vazio_alertas = "Tabela ainda não carregada."
+        elif termo:
+            vazio_alertas = "Nenhum alerta para esta busca."
+        self.alertas.mostrar(painel.alertas, vazio_alertas)
         self.atalho_alertas.setText(f"Alertas ({len(painel.alertas)})")
         self.atalho_alertas.setVisible(bool(painel.alertas))

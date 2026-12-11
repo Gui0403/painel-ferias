@@ -23,5 +23,35 @@
       }
     ],
     "dispensa": "L"
+  },
+  "por_formato": {
+    ".ods": {
+      "aba": "dados",
+      "primeira_linha_dados": 5,
+      "colunas": {
+        "p_grad": "A",
+        "nome": "B",
+        "unico": "C",
+        "blocos": [
+          {
+            "dias": "D",
+            "inicio": "E",
+            "apresentacao": "F"
+          },
+          {
+            "dias": "G",
+            "inicio": "H",
+            "apresentacao": "I"
+          },
+          {
+            "dias": "J",
+            "inicio": "K",
+            "apresentacao": "L"
+          }
+        ],
+        "dispensa": "AL",
+        "recompensa": "BL"
+      }
+    }
   }
 }

@@ -8,14 +8,11 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .dominio import processar_pessoa, texto
+from .dominio import ler_dias, processar_pessoa, texto
+from .ods import AbaAusente, ValorCalculado, linhas_ods
 
 
-FORMATOS = {".xlsx", ".xlsm", ".csv"}
-
-
-class AbaAusente(ValueError):
-    """A tabela não tem a aba indicada nas configurações."""
+FORMATOS = {".xlsx", ".xlsm", ".csv", ".ods"}
 
 
 class ColunasInvalidas(ValueError):
@@ -25,7 +22,8 @@ class ColunasInvalidas(ValueError):
 def listar_tabelas(pasta):
     return sorted((
         item.name for item in pasta.iterdir()
-        if item.is_file() and item.suffix.lower() in FORMATOS and not item.name.startswith("~$")
+        if item.is_file() and item.suffix.lower() in FORMATOS
+        and not item.name.startswith(("~$", ".~lock."))
     ), key=lambda nome: (nome.casefold(), nome))
 
 
@@ -40,10 +38,15 @@ def indice_coluna(coluna):
     raise ColunasInvalidas("Colunas devem ser letras ou posições inteiras a partir de 1.")
 
 
-def linhas_da_tabela(arquivo, config):
-    if arquivo.suffix.lower() == ".csv":
+def linhas_da_tabela(arquivo, config, limite):
+    extensao = arquivo.suffix.lower()
+    if extensao == ".ods":
+        yield from linhas_ods(arquivo, config["aba"], limite)
+        return
+    if extensao == ".csv":
         with arquivo.open(encoding=config.get("codificacao_csv", "utf-8-sig"), newline="") as entrada:
-            yield from csv.reader(entrada, delimiter=config.get("delimitador_csv", ","))
+            for numero, linha in enumerate(csv.reader(entrada, delimiter=config.get("delimitador_csv", ",")), 1):
+                yield numero, 1, linha
         return
 
     try:
@@ -54,7 +57,8 @@ def linhas_da_tabela(arquivo, config):
     try:
         if config["aba"] not in pasta.sheetnames:
             raise AbaAusente(f"Aba {config['aba']!r} não encontrada. Abas: {', '.join(pasta.sheetnames)}.")
-        yield from pasta[config["aba"]].iter_rows(values_only=True)
+        for numero, linha in enumerate(pasta[config["aba"]].iter_rows(values_only=True), 1):
+            yield numero, 1, linha
     finally:
         pasta.close()
 
@@ -80,6 +84,23 @@ def salvar_config(caminho_config, config):
             temporario.unlink(missing_ok=True)
 
 
+def valor_persistido(valor):
+    return valor.valor if isinstance(valor, ValorCalculado) else valor
+
+
+def parcelas_da_linha(linha, blocos, ods):
+    for posicoes in blocos:
+        dias, inicio, fim = (linha[i] if i < len(linha) else None for i in posicoes)
+        dias, inicio = valor_persistido(dias), valor_persistido(inicio)
+        apresentacao = valor_persistido(fim)
+        # Uma fórmula de término pode ter resultado mesmo quando a parcela está vazia.
+        if (ods and not texto(inicio) and (not texto(dias) or ler_dias(dias) == 0)
+                and (isinstance(fim, ValorCalculado) or not texto(apresentacao))):
+            yield None, None, None
+        else:
+            yield dias, inicio, apresentacao
+
+
 def ler_tabela(caminho_config=Path("config.json"), *, config=None):
     if config is None:
         config = ler_config(caminho_config)
@@ -93,15 +114,28 @@ def ler_tabela(caminho_config=Path("config.json"), *, config=None):
             f"Tabela {nome!r} não encontrada. Ajuste 'arquivo' em {caminho_config.name}. "
             f"Planilhas na pasta: {', '.join(encontrados) or 'nenhuma'}."
         )
-    if arquivo.suffix.lower() not in FORMATOS:
-        raise ValueError("Formato inválido. Use .xlsx, .xlsm ou .csv.")
-    colunas = config["colunas"]
-    blocos = colunas["blocos"]
-    if len(blocos) != 3:
+    extensao = arquivo.suffix.lower()
+    if extensao not in FORMATOS:
+        raise ValueError("Formato inválido. Use .ods, .xlsx, .xlsm ou .csv.")
+    ods = extensao == ".ods"
+    config = {**config, **config.get("por_formato", {}).get(extensao, {})}
+    colunas = config.get("colunas")
+    if not isinstance(colunas, dict):
+        raise ColunasInvalidas("Falta a configuração das colunas da tabela.")
+    blocos = colunas.get("blocos")
+    if not isinstance(blocos, list) or len(blocos) != 3:
         raise ColunasInvalidas("Configure exatamente três blocos de parcela.")
-    posicoes = [indice_coluna(colunas[campo]) for campo in ("matricula", "nome", "dispensa")]
-    posicoes.extend(indice_coluna(bloco[campo])
-                    for bloco in blocos for campo in ("dias", "inicio", "apresentacao"))
+    campos = {campo: indice_coluna(colunas[campo]) for campo in
+              ("matricula", "nome", "dispensa", "recompensa", "p_grad", "unico") if campo in colunas}
+    obrigatorios = {"nome", "dispensa", "recompensa", "p_grad", "unico"} if ods else {"nome", "dispensa", "matricula"}
+    if obrigatorios - campos.keys():
+        raise ColunasInvalidas("Falta uma posição obrigatória na configuração da tabela.")
+    campos_parcela = ("dias", "inicio", "apresentacao")
+    if any(not isinstance(bloco, dict) or not all(campo in bloco for campo in campos_parcela)
+           for bloco in blocos):
+        raise ColunasInvalidas("Cada parcela precisa das posições de dias, início e apresentação.")
+    parcelas = [tuple(indice_coluna(bloco[campo]) for campo in campos_parcela) for bloco in blocos]
+    posicoes = list(campos.values()) + [indice for parcela in parcelas for indice in parcela]
     if len(set(posicoes)) != len(posicoes):
         raise ColunasInvalidas("Use uma coluna distinta por campo.")
     primeira = config.get("primeira_linha_dados", 2)
@@ -110,22 +144,27 @@ def ler_tabela(caminho_config=Path("config.json"), *, config=None):
 
     pessoas = []
     largura = 0
-    with closing(linhas_da_tabela(arquivo, config)) as linhas:
-        for numero, linha in enumerate(linhas, 1):
+    with closing(linhas_da_tabela(arquivo, config, max(posicoes) + 1)) as linhas:
+        for numero, repeticoes, linha in linhas:
             largura = max(largura, len(linha))
-            if numero < primeira:
+            if numero + repeticoes <= primeira:
                 continue
-            valores = [linha[i] if i < len(linha) else None for i in posicoes]
-            matricula, nome, dispensa, *campos = valores
-            if not any(map(texto, valores)):
+            valores = {campo: valor_persistido(linha[i]) if i < len(linha) else None
+                       for campo, i in campos.items()}
+            matricula, nome = valores.get("matricula"), valores["nome"]
+            blocos_lidos = tuple(parcelas_da_linha(linha, parcelas, ods))
+            tem_parcela = any(texto(valor) for bloco in blocos_lidos for valor in bloco)
+            if not tem_parcela and (ods or not any(map(texto, valores.values()))):
                 continue
             if any(re.fullmatch(r"totais|total(?:\s+geral)?\s*:?", texto(v), re.IGNORECASE)
                    for v in (matricula, nome)):
                 continue
-            pessoas.append(processar_pessoa(
-                numero, matricula, nome, (campos[i:i + 3] for i in range(0, 9, 3)), dispensa,
-            ))
-    if largura and max(posicoes) >= largura:
+            for numero_dados in range(max(numero, primeira), numero + repeticoes):
+                pessoas.append(processar_pessoa(
+                    numero_dados, matricula, nome, blocos_lidos, valores["dispensa"],
+                    valor_recompensa=valores.get("recompensa"),
+                ))
+    if (ods or largura) and max(posicoes) >= largura:
         raise ColunasInvalidas(
             f"Mapeamento incompatível: a tabela tem {largura} colunas, "
             f"mas a configuração aponta para a posição {max(posicoes) + 1}."

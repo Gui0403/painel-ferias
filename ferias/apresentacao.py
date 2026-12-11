@@ -2,6 +2,7 @@
 
 import unicodedata
 from calendar import monthrange
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -9,6 +10,8 @@ from .dominio import movimentos_no_periodo, situacao_ate
 
 
 PERIODOS = ("Hoje", "Nesta semana", "Neste mês")
+PESSOA_SEM_NOME = "Pessoa sem nome na tabela"
+PREFIXO_RESTANTE_NEGATIVO = "Restante negativo:"
 MESES = (
     "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
     "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
@@ -62,10 +65,13 @@ def quantidade_de_dias(valor):
 
 
 def resumo_saldo(item):
-    restante = f"Restante: {quantidade_de_dias(item.saldo_final)}"
-    if item.dispensa_informada:
-        return f"Descontos: {quantidade_de_dias(item.dispensa)} · {restante}"
-    return restante
+    campos = []
+    if item.dispensa is not None and item.dispensa > 0:
+        campos.append(f"Descontos: {quantidade_de_dias(item.dispensa)}")
+    campos.append(f"Restante: {quantidade_de_dias(item.saldo_final)}")
+    if item.recompensa is not None and item.recompensa > 0:
+        campos.append(f"Recompensa: {quantidade_de_dias(item.recompensa)}")
+    return " · ".join(campos)
 
 
 def detalhes_parcela(parcela):
@@ -75,6 +81,46 @@ def detalhes_parcela(parcela):
     datas = (f"{exibir_data(bloco.inicio)} a {exibir_data(parcela.termino)}"
              f" · Apresentação {exibir_data(bloco.apresentacao)}")
     return titulo, datas, resumo_saldo(parcela)
+
+
+def detalhe_alerta(pessoa, problema, parcelas, nome_repetido):
+    if problema.tipo == "apresentação divergente":
+        bloco, = parcelas
+        if bloco.dias is not None:
+            esperado = bloco.inicio.toordinal() + bloco.dias
+            if 1 <= esperado <= date.max.toordinal():
+                return (f"{bloco.numero}ª parcela com apresentação divergente: início em "
+                        f"{exibir_data(bloco.inicio)}, {quantidade_de_dias(bloco.dias)}, "
+                        f"apresentação registrada em {exibir_data(bloco.apresentacao)}; "
+                        f"o esperado seria {exibir_data(date.fromordinal(esperado))}.")
+
+    detalhe = problema.mensagem
+    if problema.tipo == "restante negativo":
+        detalhe = (f"{PREFIXO_RESTANTE_NEGATIVO} {quantidade_de_dias(pessoa.saldo_final)}. "
+                   "Confira parcelas e descontos.")
+    if nome_repetido and parcelas:
+        datas = " · ".join(f"{b.numero}ª parcela: início {exibir_data(b.inicio)}, "
+                          f"apresentação {exibir_data(b.apresentacao)}" for b in parcelas)
+        detalhe = f"{detalhe} {datas}."
+    return detalhe
+
+
+def preparar_alertas(pessoas, busca):
+    termo = normalizar(busca.strip())
+    nomes = Counter(normalizar(p.nome) for p in pessoas if p.nome)
+    alertas = []
+    for pessoa in pessoas:
+        nome = pessoa.nome or PESSOA_SEM_NOME
+        chave = normalizar(nome)
+        if termo not in chave:
+            continue
+        blocos = tuple(p.bloco for p in pessoa.parcelas)
+        for problema in pessoa.problemas:
+            parcelas = tuple(b for b in blocos if not problema.parcelas or b.numero in problema.parcelas)
+            texto = detalhe_alerta(pessoa, problema, parcelas, nomes[chave] > 1)
+            referencia = () if pessoa.nome else (f"Linha {pessoa.linha} na tabela.",)
+            alertas.append((chave, normalizar(problema.tipo), (nome, texto, *referencia)))
+    return [card for _, _, card in sorted(alertas)]
 
 
 def preparar_painel(pessoas, dia, busca="", periodo=PERIODOS[0]):
@@ -87,6 +133,6 @@ def preparar_painel(pessoas, dia, busca="", periodo=PERIODOS[0]):
     situacao = tuple(
         [(p.nome, resumo_saldo(p)) for p in grupo] for grupo in situacao_ate(filtradas, dia)
     )
-    alertas = [(p.nome or f"Linha {p.linha}", *p.alertas) for p in pessoas if p.alertas]
+    alertas = preparar_alertas(pessoas, busca)
     return DadosPainel(descricao, movimentos, situacao, alertas)
 

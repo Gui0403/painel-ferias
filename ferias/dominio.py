@@ -30,6 +30,7 @@ class Parcela:
     saldo_final: int | None
     dispensa: int | None
     dispensa_informada: str
+    recompensa: int | None = None
 
     @property
     def termino(self):
@@ -39,15 +40,28 @@ class Parcela:
 
 
 @dataclass(frozen=True)
+class Alerta:
+    tipo: str
+    mensagem: str
+    parcelas: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
 class Pessoa:
     linha: int
     matricula: str
     nome: str
     parcelas: tuple[Parcela, ...]
-    alertas: tuple[str, ...]
+    problemas: tuple[Alerta, ...]
     saldo_final: int | None
     dispensa: int | None
     dispensa_informada: str
+    recompensa: int | None = None
+
+
+    @property
+    def alertas(self):
+        return tuple(problema.mensagem for problema in self.problemas)
 
 
 def texto(valor):
@@ -82,28 +96,31 @@ def ler_bloco(numero, valores, alertas):
         return None
     prefixo = f"{numero}ª parcela"
     if not all(map(texto, valores)):
-        alertas.append(f"Faltam informações na {prefixo}.")
+        alertas.append(Alerta("informações faltantes", f"Faltam informações na {prefixo}.", (numero,)))
     dias, inicio, apresentacao = valores
     quantidade = ler_dias(dias)
     if quantidade not in {10, 15, 30}:
-        alertas.append(f"Informe 10, 15 ou 30 dias na {prefixo}.")
+        alertas.append(Alerta("dias inválidos", f"Informe 10, 15 ou 30 dias na {prefixo}.", (numero,)))
     elif quantidade == 15 and numero == 3:
-        alertas.append("Uma parcela de 15 dias só pode ser a 1ª ou a 2ª.")
+        alertas.append(Alerta("ordem das parcelas", "Uma parcela de 15 dias só pode ser a 1ª ou a 2ª.", (numero,)))
     datas = []
     for campo, valor in (("início", inicio), ("apresentação", apresentacao)):
         data = ler_data(valor)
         if data is None:
             if not texto(valor):
-                alertas.append(f"Falta a data de {campo} na {prefixo}.")
+                alertas.append(Alerta("data ausente", f"Falta a data de {campo} na {prefixo}.", (numero,)))
             else:
-                alertas.append(f"A data de {campo} da {prefixo} é inválida.")
+                alertas.append(Alerta("data inválida", f"A data de {campo} da {prefixo} é inválida.", (numero,)))
         datas.append(data)
     inicio, apresentacao = datas
     if inicio and apresentacao:
         if apresentacao <= inicio or (
             quantidade is not None and (apresentacao - inicio).days != quantidade
         ):
-            alertas.append(f"As datas da {prefixo} não correspondem à quantidade de dias informada.")
+            alertas.append(Alerta(
+                "apresentação divergente",
+                f"As datas da {prefixo} não correspondem à quantidade de dias informada.", (numero,),
+            ))
     return Bloco(numero, quantidade, inicio, apresentacao)
 
 
@@ -112,7 +129,7 @@ def somar_dias(blocos):
     return None if None in dias else sum(dias)
 
 
-def processar_pessoa(linha, matricula, nome, valores_blocos, valor_dispensa):
+def processar_pessoa(linha, matricula, nome, valores_blocos, valor_dispensa, *, valor_recompensa=None):
     alertas = []
     blocos = tuple(
         bloco
@@ -121,30 +138,34 @@ def processar_pessoa(linha, matricula, nome, valores_blocos, valor_dispensa):
     )
     posicoes = {bloco.numero for bloco in blocos}
     if any(set(range(1, numero)) - posicoes for numero in posicoes):
-        alertas.append("Uma parcela foi preenchida antes de preencher a parcela anterior.")
+        alertas.append(Alerta("ordem das parcelas", "Uma parcela foi preenchida antes de preencher a parcela anterior."))
 
     intervalos = [b for b in blocos if b.inicio and b.apresentacao and b.inicio < b.apresentacao]
     for primeiro, segundo in combinations(intervalos, 2):
         if max(primeiro.inicio, segundo.inicio) < min(primeiro.apresentacao, segundo.apresentacao):
-            alertas.append(f"{primeiro.numero}ª parcela e {segundo.numero}ª parcela com datas sobrepostas.")
+            alertas.append(Alerta(
+                "datas sobrepostas", f"{primeiro.numero}ª parcela e {segundo.numero}ª parcela com datas sobrepostas.",
+                (primeiro.numero, segundo.numero),
+            ))
 
     total = somar_dias(blocos)
     if sum(bloco.dias or 0 for bloco in blocos) > TOTAL:
-        alertas.append("A soma das parcelas passa de 30 dias.")
+        alertas.append(Alerta("total de dias", "A soma das parcelas passa de 30 dias."))
     unica = len(blocos) == 1 and blocos[0].dias == TOTAL
     if not unica and any(bloco.dias == TOTAL for bloco in blocos):
-        alertas.append("Uma parcela de 30 dias deve ser a única parcela preenchida.")
+        alertas.append(Alerta("total de dias", "Uma parcela de 30 dias deve ser a única parcela preenchida."))
 
     dispensa_informada = texto(valor_dispensa)
     dispensa = ler_dias(valor_dispensa, com_unidade=True)
     if dispensa_informada and (dispensa is None or dispensa < 0):
-        alertas.append("Informe os descontos como um número inteiro de dias, a partir de zero.")
+        alertas.append(Alerta("descontos inválidos", "Informe os descontos como um número inteiro de dias, a partir de zero."))
         desconto = None
     else:
         desconto = dispensa or 0
     saldo_final = TOTAL - total - desconto if total is not None and desconto is not None else None
+    recompensa = ler_dias(valor_recompensa, com_unidade=True)
     if saldo_final is not None and saldo_final < 0:
-        alertas.append(ALERTA_RESTANTE_NEGATIVO)
+        alertas.append(Alerta("restante negativo", ALERTA_RESTANTE_NEGATIVO))
 
     parcelas = []
     matricula, nome = texto(matricula), texto(nome)
@@ -153,10 +174,10 @@ def processar_pessoa(linha, matricula, nome, valores_blocos, valor_dispensa):
         parcelas.append(Parcela(
             matricula, nome, bloco, "única" if unica else f"{bloco.numero}ª",
             acumulado, TOTAL - acumulado if acumulado is not None else None,
-            saldo_final, desconto if dispensa_informada else None, dispensa_informada,
+            saldo_final, desconto if dispensa_informada else None, dispensa_informada, recompensa,
         ))
     return Pessoa(linha, matricula, nome, tuple(parcelas), tuple(alertas),
-                  saldo_final, desconto if dispensa_informada else None, dispensa_informada)
+                  saldo_final, desconto if dispensa_informada else None, dispensa_informada, recompensa)
 
 
 def movimentos_no_periodo(pessoas, de, ate):

@@ -1,5 +1,6 @@
 # Ambiente Python e arquivos gerados
 .venv/
+.venv-linux/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -16,8 +17,10 @@ config.json
 *.[xX][lL][sS][xX]
 *.[xX][lL][sS][mM]
 *.[cC][sS][vV]
+*.[oO][dD][sS]
 !/tabela-ferias-24-pessoas.xlsx
 ~$*
+.~lock.*
 
 # Logs, capturas e documentação local
 *.log
