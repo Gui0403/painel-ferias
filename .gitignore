@@ -1,0 +1,35 @@
+# Ambiente Python e arquivos gerados
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+build/
+dist/
+*.exe
+*.msi
+*.AppImage
+
+# Configuração local e arquivos de dados
+config.json
+.env
+.env.*
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[cC][sS][vV]
+!/tabela-ferias-24-pessoas.xlsx
+~$*
+
+# Logs, capturas e documentação local
+*.log
+logs/
+capturas/
+screenshots/
+*.[pP][nN][gG]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[wW][eE][bB][pP]
+!/docs/painel-exemplo.png
+/DEVLOG.local.md
+/ESPECIFICACAO.md
+/README_PREVIA_RASCUNHO.md
+

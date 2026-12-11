@@ -1,0 +1,27 @@
+{
+  "arquivo": "tabela-ferias-24-pessoas.xlsx",
+  "aba": "Férias",
+  "primeira_linha_dados": 2,
+  "colunas": {
+    "matricula": "A",
+    "nome": "B",
+    "blocos": [
+      {
+        "dias": "C",
+        "inicio": "D",
+        "apresentacao": "E"
+      },
+      {
+        "dias": "F",
+        "inicio": "G",
+        "apresentacao": "H"
+      },
+      {
+        "dias": "I",
+        "inicio": "J",
+        "apresentacao": "K"
+      }
+    ],
+    "dispensa": "L"
+  }
+}
