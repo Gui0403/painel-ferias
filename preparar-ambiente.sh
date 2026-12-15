@@ -11,8 +11,10 @@ if ! python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
     printf '%s\n' 'O painel precisa de Python 3.10 ou posterior.' >&2
     exit 1
 fi
-if ! python3 -I -c 'import venv' >/dev/null 2>&1; then
-    printf '%s\n' 'O módulo venv não está disponível. Instale o pacote de ambientes virtuais do Python na sua distribuição.' >&2
+if ! python3 -I -c 'import venv, ensurepip' >/dev/null 2>&1 ||
+    ! python3 -I -m ensurepip --version >/dev/null 2>&1; then
+    versao=$(python3 -I -c 'import sys; print("%s.%s" % sys.version_info[:2])')
+    printf 'Falta venv ou ensurepip. No Debian/Ubuntu, execute: sudo apt install python%s-venv\n' "$versao" >&2
     exit 1
 fi
 

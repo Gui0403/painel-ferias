@@ -24,6 +24,7 @@ class DadosPainel:
     movimentos: tuple
     situacao: tuple
     alertas: list
+    linhas: tuple
 
 
 def exibir_numero(valor):
@@ -105,7 +106,7 @@ def detalhe_alerta(pessoa, problema, parcelas, nome_repetido):
     return detalhe
 
 
-def preparar_alertas(pessoas, busca):
+def _alertas_com_linha(pessoas, busca):
     termo = normalizar(busca.strip())
     nomes = Counter(normalizar(p.nome) for p in pessoas if p.nome)
     alertas = []
@@ -119,20 +120,26 @@ def preparar_alertas(pessoas, busca):
             parcelas = tuple(b for b in blocos if not problema.parcelas or b.numero in problema.parcelas)
             texto = detalhe_alerta(pessoa, problema, parcelas, nomes[chave] > 1)
             referencia = () if pessoa.nome else (f"Linha {pessoa.linha} na tabela.",)
-            alertas.append((chave, normalizar(problema.tipo), (nome, texto, *referencia)))
-    return [card for _, _, card in sorted(alertas)]
+            alertas.append((chave, normalizar(problema.tipo), (nome, texto, *referencia), pessoa.linha))
+    return [(card, linha) for _, _, card, linha in sorted(alertas)]
+
+
+def preparar_alertas(pessoas, busca):
+    return [card for card, _ in _alertas_com_linha(pessoas, busca)]
 
 
 def preparar_painel(pessoas, dia, busca="", periodo=PERIODOS[0]):
     inicio, fim, descricao = intervalo_do_periodo(dia, periodo)
     filtradas = filtrar_pessoas(pessoas, busca)
-    movimentos = tuple(
-        [detalhes_parcela(p) for p in grupo]
-        for grupo in movimentos_no_periodo(filtradas, inicio, fim)
-    )
-    situacao = tuple(
-        [(p.nome, resumo_saldo(p)) for p in grupo] for grupo in situacao_ate(filtradas, dia)
-    )
-    alertas = preparar_alertas(pessoas, busca)
-    return DadosPainel(descricao, movimentos, situacao, alertas)
+    eventos = movimentos_no_periodo(filtradas, inicio, fim)
+    ano = situacao_ate(filtradas, dia)
+    movimentos = tuple([detalhes_parcela(p) for p in grupo] for grupo in eventos)
+    situacao = tuple([(p.nome, resumo_saldo(p)) for p in grupo] for grupo in ano)
+    alertas = _alertas_com_linha(pessoas, busca)
+    # A ligação é pela linha de origem, inclusive para homônimos com datas iguais.
+    origem = {id(parcela): p.linha for p in filtradas for parcela in p.parcelas}
+    linhas = tuple([origem[id(p)] for p in grupo] for grupo in eventos)
+    linhas += tuple([p.linha for p in grupo] for grupo in ano)
+    linhas += ([linha for _, linha in alertas],)
+    return DadosPainel(descricao, movimentos, situacao, [card for card, _ in alertas], linhas)
 

@@ -10,4 +10,9 @@ if [[ ! -x "$python_venv" ]] ||
     exit 1
 fi
 
+if ! "$python_venv" -I -c 'import ctypes; ctypes.CDLL("libxcb-cursor.so.0")' 2>/dev/null; then
+    printf '%s\n' 'Falta libxcb-cursor.so.0 para o Qt. No Debian/Ubuntu, execute: sudo apt install libxcb-cursor0' >&2
+    exit 1
+fi
+
 exec "$python_venv" -E -s -B -m ferias

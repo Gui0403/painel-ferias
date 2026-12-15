@@ -19,6 +19,7 @@ class AbaAusente(ValueError):
 @dataclass(frozen=True)
 class ValorCalculado:
     valor: object
+    formula: str = ""
 
 
 def _texto(elemento):
@@ -95,7 +96,7 @@ def linhas_ods(arquivo, nome_aba, limite):
             tamanho = min(int(celula.get(TABLE + "number-columns-repeated", 1)), limite - len(valores))
             valor = _valor(celula) if celula.tag == TABLE + "table-cell" else None
             if TABLE + "formula" in celula.attrib:
-                valor = ValorCalculado(valor)
+                valor = ValorCalculado(valor, celula.get(TABLE + "formula"))
             valores.extend([valor] * tamanho)
             if valor is not None:
                 ultima_coluna = len(valores)

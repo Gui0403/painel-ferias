@@ -1,7 +1,7 @@
 """Paleta verde-musgo e estilos do painel PySide6."""
 
 TEMA = """
-QMainWindow, QWidget#corpo, QScrollArea {
+QMainWindow, QDialog, QWidget#corpo, QScrollArea {
     background: #17211B;
     color: #EEF3EC;
 }
@@ -42,6 +42,8 @@ QPushButton, QLineEdit, QDateEdit, QComboBox {
     padding: 6px 8px;
 }
 QLineEdit { selection-background-color: #435E4A; placeholder-text-color: #B9C6BA; }
+QLineEdit[pendente="true"] { border-color: #E0C694; placeholder-text-color: #E0C694; }
+QLineEdit[pendente="true"]:focus { border-color: #D1E6C9; }
 QPushButton:hover { background: #34463A; }
 QPushButton:pressed { background: #435E4A; }
 QPushButton:focus, QLineEdit:focus, QDateEdit:focus, QComboBox:focus { border-color: #D1E6C9; }
@@ -61,6 +63,17 @@ QPushButton#acaoPrincipal:hover { background: #B5CBB1; }
 QPushButton#acaoPrincipal:pressed { background: #88A484; }
 QPushButton#acaoPrincipal:focus { border-color: #EEF3EC; }
 QPushButton#atalhoAlertas { color: #E0C694; }
+QPushButton#discreto {
+    padding: 3px 6px;
+    color: #B9C6BA;
+    border-color: #34463A;
+}
+QPushButton#discreto:focus { border-color: #D1E6C9; }
+QPushButton:disabled, QPushButton#acaoPrincipal:disabled {
+    background: #34463A;
+    color: #B9C6BA;
+    border-color: #34463A;
+}
 QDateEdit::drop-down { subcontrol-origin: padding; width: 21px; }
 QCalendarWidget QWidget { background: #223028; color: #EEF3EC; }
 QCalendarWidget QToolButton { color: #EEF3EC; }

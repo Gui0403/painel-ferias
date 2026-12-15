@@ -21,7 +21,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .apresentacao import PERIODOS, PREFIXO_RESTANTE_NEGATIVO, preparar_painel
+from .apresentacao import (PERIODOS, PESSOA_SEM_NOME, PREFIXO_RESTANTE_NEGATIVO,
+                           filtrar_pessoas, normalizar, preparar_painel)
+from .dialogo import EditorFerias, confirmar
+from .edicao import Conflito, ErroEdicao
+from .gravacao import abrir_edicao, desfazer, pode_desfazer
 from .infraestrutura import AbaAusente, ColunasInvalidas, FonteTabela
 from .tema import TEMA
 
@@ -45,6 +49,8 @@ class SeletorTabela(QComboBox):
 
 
 class Secao(QFrame):
+    editar = Signal(int)
+
     def __init__(self, titulo, *, alertas=False):
         super().__init__()
         self.setObjectName("alertas" if alertas else "secao")
@@ -65,7 +71,7 @@ class Secao(QFrame):
         self.layout.addLayout(self.itens)
         self.layout.addStretch()
 
-    def mostrar(self, itens, vazio):
+    def mostrar(self, itens, vazio, origens, *, limite=None):
         self.contador.setText(str(len(itens)))
         self.contador.setAccessibleName(f"{self.titulo}: {len(itens)}")
         while self.itens.count():
@@ -76,7 +82,11 @@ class Secao(QFrame):
         if not itens:
             self.itens.addWidget(rotulo(vazio, "muted"))
             return
-        for indice, (titulo, *linhas) in enumerate(itens):
+        self.adicionar(itens, origens, 0, limite if limite is not None else len(itens))
+
+    def adicionar(self, itens, origens, inicio, fim):
+        for indice in range(inicio, fim):
+            titulo, *linhas = itens[indice]
             if indice:
                 separador = QFrame()
                 separador.setObjectName("separador")
@@ -86,7 +96,13 @@ class Secao(QFrame):
             layout = QVBoxLayout(registro)
             layout.setContentsMargins(0, 1, 0, 1)
             layout.setSpacing(3)
-            layout.addWidget(rotulo(titulo, "tituloRegistro", selecionavel=True))
+            topo = QHBoxLayout()
+            topo.addWidget(rotulo(titulo, "tituloRegistro", selecionavel=True), 1)
+            editar = QPushButton("Editar férias")
+            editar.setObjectName("discreto")
+            editar.clicked.connect(lambda marcado=False, linha=origens[indice]: self.editar.emit(linha))
+            topo.addWidget(editar, alignment=Qt.AlignmentFlag.AlignTop)
+            layout.addLayout(topo)
             for linha in linhas:
                 estilo = "detalhe"
                 if self.exibe_alertas:
@@ -96,6 +112,61 @@ class Secao(QFrame):
                         estilo = "atencao"
                 layout.addWidget(rotulo(linha, estilo, selecionavel=True))
             self.itens.addWidget(registro)
+
+
+class SecaoAno(Secao):
+    recolhida = Signal()
+    INICIAL = 8
+    BLOCO = 12
+
+    def __init__(self, titulo):
+        super().__init__(titulo)
+        self.expandir = QPushButton()
+        self.expandir.clicked.connect(self.alternar)
+        self.layout.insertWidget(self.layout.count() - 1, self.expandir)
+
+    def mostrar(self, itens, vazio, origens):
+        self.cartoes = itens
+        self.origens = origens
+        self.visiveis = min(self.INICIAL, len(itens))
+        super().mostrar(itens, vazio, origens, limite=self.visiveis)
+        self.tamanho_inicial = self.itens.count()
+        self.atualizar_botao()
+
+    def atualizar_botao(self):
+        if len(self.cartoes) <= self.INICIAL:
+            self.expandir.hide()
+            return
+        restantes = len(self.cartoes) - self.visiveis
+        texto = "Ver menos"
+        if restantes:
+            texto = "Ver mais (resta 1)" if restantes == 1 else f"Ver mais (restam {restantes})"
+        self.expandir.setText(texto)
+        self.expandir.setAccessibleName(f"{texto} — {self.titulo}")
+        self.expandir.show()
+        ultimo = self.itens.itemAt(self.itens.count() - 1).widget()
+        QWidget.setTabOrder(ultimo.findChild(QPushButton), self.expandir)
+
+    def alternar(self):
+        if self.visiveis == len(self.cartoes):
+            while self.itens.count() > self.tamanho_inicial:
+                widget = self.itens.takeAt(self.itens.count() - 1).widget()
+                widget.hide()
+                widget.deleteLater()
+            self.visiveis = self.INICIAL
+            self.atualizar_botao()
+            self.layout.activate()
+            self.recolhida.emit()
+            return
+        inicio = self.visiveis
+        posicao = self.itens.count()
+        self.visiveis = min(inicio + self.BLOCO, len(self.cartoes))
+        self.adicionar(self.cartoes, self.origens, inicio, self.visiveis)
+        self.atualizar_botao()
+        if self.expandir.hasFocus():
+            # Após o separador, o primeiro cartão novo inicia o próximo bloco de tabulação.
+            primeiro = self.itens.itemAt(posicao + 1).widget()
+            primeiro.findChild(QPushButton).setFocus(Qt.FocusReason.TabFocusReason)
 
 
 def rotulo(texto="", estilo="", *, selecionavel=False):
@@ -140,9 +211,13 @@ class PainelFerias(QMainWindow):
         layout.addWidget(rotulo("Situação no ano", "tituloSecao"))
         self.grade_ano = QGridLayout()
         self.grade_ano.setSpacing(12)
-        self.secoes_ano = [Secao(titulo) for titulo, _ in SITUACAO]
+        self.secoes_ano = [SecaoAno(titulo) for titulo, _ in SITUACAO]
+        for secao in self.secoes_ano:
+            secao.recolhida.connect(lambda grupo=secao: rolagem.ensureWidgetVisible(grupo.expandir))
         layout.addLayout(self.grade_ano)
         self.alertas = Secao("Alertas da tabela", alertas=True)
+        for secao in self.secoes + self.secoes_ano + [self.alertas]:
+            secao.editar.connect(self.editar)
         layout.addWidget(self.alertas)
         layout.addStretch()
         self.ajustar_grade(1040)
@@ -224,7 +299,69 @@ class PainelFerias(QMainWindow):
         atualizar.clicked.connect(self.atualizar)
         linha_busca.addWidget(atualizar)
         layout.addLayout(linha_busca)
+        linha_edicao = QHBoxLayout()
+        self.pessoas = QComboBox()
+        self.pessoas.setAccessibleName("Pessoa para edição")
+        self.pessoas.setPlaceholderText("Selecionar pessoa")
+        self.pessoas.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.pessoas.setMinimumContentsLength(9)
+        linha_edicao.addWidget(self.pessoas, 1)
+        self.botao_editar = QPushButton("Editar férias")
+        self.botao_editar.clicked.connect(lambda: self.editar(self.pessoas.currentData()))
+        self.pessoas.currentIndexChanged.connect(lambda i: self.botao_editar.setEnabled(i >= 0))
+        linha_edicao.addWidget(self.botao_editar)
+        self.botao_desfazer = QPushButton("Desfazer última edição")
+        self.botao_desfazer.clicked.connect(self.desfazer)
+        linha_edicao.addWidget(self.botao_desfazer)
+        layout.addLayout(linha_edicao)
+        self.sucesso = rotulo(estilo="detalhe")
+        self.sucesso.hide()
+        layout.addWidget(self.sucesso)
         return cabecalho
+
+    def editar(self, linha):
+        pessoa = next((p for p in self.fonte.pessoas or [] if p.linha == linha), None)
+        if pessoa is None:
+            return
+        try:
+            versao, bloqueios = abrir_edicao(self.fonte, pessoa)
+        except ErroEdicao as erro:
+            self.falha_edicao(erro)
+            return
+        janela = EditorFerias(self, self.fonte, pessoa, versao, bloqueios)
+        resultado = janela.exec()
+        if resultado == EditorFerias.RECARREGAR:
+            self.atualizar()
+        elif janela.backup:
+            self.avisar_gravacao("Alterações salvas", janela.backup)
+        janela.deleteLater()
+
+    def desfazer(self):
+        if not confirmar(self, "Desfazer última edição",
+                         f"Restaurar {self.fonte.arquivo} ao estado anterior à última edição? "
+                         "Uma cópia do estado atual será guardada.", "Desfazer"):
+            return
+        try:
+            backup = desfazer(self.fonte)
+        except ErroEdicao as erro:
+            self.falha_edicao(erro)
+        else:
+            self.avisar_gravacao("Edição desfeita", backup)
+
+    def falha_edicao(self, erro):
+        self.sucesso.hide()
+        if isinstance(erro, Conflito) and confirmar(self, "Tabela alterada", str(erro), "Recarregar"):
+            self.atualizar()
+            return
+        self.erro.setText(str(erro))
+        self.erro.show()
+        self.centralWidget().verticalScrollBar().setValue(0)
+
+    def avisar_gravacao(self, mensagem, backup):
+        self.atualizar()
+        self.sucesso.setText(f"{mensagem}. Backup: {backup}")
+        self.sucesso.show()
+        self.centralWidget().verticalScrollBar().setValue(0)
 
     def ir_para_alertas(self):
         self.centralWidget().verticalScrollBar().setValue(self.alertas.y())
@@ -277,6 +414,8 @@ class PainelFerias(QMainWindow):
         self.seletor.setToolTip(atual or "Escolha uma tabela da pasta do painel.")
 
     def carregar_fonte(self, nome=None):
+        self.sucesso.hide()
+        self.pessoas.clear()
         try:
             self.fonte.carregar(nome)
         except (OSError, ValueError, TypeError, KeyError, LookupError, csv.Error,
@@ -286,7 +425,8 @@ class PainelFerias(QMainWindow):
             elif isinstance(erro, ColunasInvalidas):
                 mensagem = "As colunas da tabela não correspondem à configuração. Confira a ordem das colunas."
             elif isinstance(erro, FileNotFoundError):
-                mensagem = "Não encontrei o arquivo esperado na pasta do painel. Confira a tabela e o config.json."
+                mensagem = (str(erro) if erro.filename is None else
+                            "Não encontrei o config.json ou a tabela na pasta do painel.")
             else:
                 mensagem = "Não consegui carregar a tabela. Confira se o arquivo abre e se é possível ler as configurações."
             if self.fonte.pessoas is not None:
@@ -298,6 +438,7 @@ class PainelFerias(QMainWindow):
         ultima = self.fonte.ultima_leitura
         self.horario.setText(f"Última leitura: {ultima:%d/%m/%Y %H:%M}" if ultima else "Aguardando leitura")
         self.sincronizar_fontes()
+        self.botao_desfazer.setEnabled(pode_desfazer(self.fonte))
         self.renderizar()
 
     def renderizar(self, *_):
@@ -305,18 +446,24 @@ class PainelFerias(QMainWindow):
         pessoas = self.fonte.pessoas
         painel = preparar_painel(pessoas or [], self.data.date().toPython(), termo, self.periodo.currentText())
         self.intervalo.setText(painel.intervalo)
-        for secao, (_, vazio), itens in zip(self.secoes + self.secoes_ano, LISTAS + SITUACAO,
-                                           painel.movimentos + painel.situacao):
+        atual = self.pessoas.currentData()
+        self.pessoas.clear()
+        for pessoa in sorted(filtrar_pessoas(pessoas or [], termo), key=lambda p: normalizar(p.nome)):
+            self.pessoas.addItem(f"{pessoa.nome or PESSOA_SEM_NOME} · Linha {pessoa.linha}", pessoa.linha)
+        self.pessoas.setCurrentIndex(self.pessoas.findData(atual) if atual else -1)
+        self.botao_editar.setEnabled(self.pessoas.currentIndex() >= 0)
+        for secao, (_, vazio), itens, linhas in zip(self.secoes + self.secoes_ano, LISTAS + SITUACAO,
+                                                   painel.movimentos + painel.situacao, painel.linhas):
             if pessoas is None:
                 vazio = "Tabela ainda não carregada."
             elif termo:
                 vazio = "Nenhum resultado para esta busca."
-            secao.mostrar(itens, vazio)
+            secao.mostrar(itens, vazio, linhas)
         vazio_alertas = "Nenhum alerta na tabela."
         if pessoas is None:
             vazio_alertas = "Tabela ainda não carregada."
         elif termo:
             vazio_alertas = "Nenhum alerta para esta busca."
-        self.alertas.mostrar(painel.alertas, vazio_alertas)
+        self.alertas.mostrar(painel.alertas, vazio_alertas, painel.linhas[-1])
         self.atalho_alertas.setText(f"Alertas ({len(painel.alertas)})")
         self.atalho_alertas.setVisible(bool(painel.alertas))

@@ -1,19 +1,41 @@
 # Ambiente Python e arquivos gerados
 .venv/
 .venv-linux/
+.venv-*/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+*.egg-info/
 build/
 dist/
+.build/
 *.exe
 *.msi
 *.AppImage
 
 # Configuração local e arquivos de dados
-config.json
+config*.json
+!/config.example.json
+backups-ferias/
+backups/
+.painel-ferias/
+ultima-edicao.json
+.ferias-*
 .env
 .env.*
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+*.[xX][lL][sS]
 *.[xX][lL][sS][xX]
 *.[xX][lL][sS][mM]
 *.[cC][sS][vV]
@@ -21,9 +43,15 @@ config.json
 !/tabela-ferias-24-pessoas.xlsx
 ~$*
 .~lock.*
+*.tmp
+*.bak
+*.zip
+*.7z
+*.tar.gz
 
 # Logs, capturas e documentação local
 *.log
+*.log.*
 logs/
 capturas/
 screenshots/
@@ -31,7 +59,13 @@ screenshots/
 *.[jJ][pP][gG]
 *.[jJ][pP][eE][gG]
 *.[wW][eE][bB][pP]
+*.gif
+*.bmp
+*.mp4
+*.webm
 !/docs/painel-exemplo.png
+/publicacao-painel-ferias/
+/DEVLOG.md
 /DEVLOG.local.md
 /ESPECIFICACAO.md
 /README_PREVIA_RASCUNHO.md

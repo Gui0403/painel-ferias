@@ -1,7 +1,7 @@
 """Registros, classificação diária e regras de férias."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from itertools import combinations
 
@@ -57,6 +57,7 @@ class Pessoa:
     dispensa: int | None
     dispensa_informada: str
     recompensa: int | None = None
+    unico: str = field(default="", repr=False)
 
 
     @property
@@ -129,7 +130,7 @@ def somar_dias(blocos):
     return None if None in dias else sum(dias)
 
 
-def processar_pessoa(linha, matricula, nome, valores_blocos, valor_dispensa, *, valor_recompensa=None):
+def processar_pessoa(linha, matricula, nome, valores_blocos, valor_dispensa, *, valor_recompensa=None, unico=None):
     alertas = []
     blocos = tuple(
         bloco
@@ -177,7 +178,7 @@ def processar_pessoa(linha, matricula, nome, valores_blocos, valor_dispensa, *, 
             saldo_final, desconto if dispensa_informada else None, dispensa_informada, recompensa,
         ))
     return Pessoa(linha, matricula, nome, tuple(parcelas), tuple(alertas),
-                  saldo_final, desconto if dispensa_informada else None, dispensa_informada, recompensa)
+                  saldo_final, desconto if dispensa_informada else None, dispensa_informada, recompensa, texto(unico))
 
 
 def movimentos_no_periodo(pessoas, de, ate):

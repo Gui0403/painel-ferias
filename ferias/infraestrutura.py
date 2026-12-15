@@ -5,6 +5,7 @@ import json
 import re
 from contextlib import closing
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -22,8 +23,8 @@ class ColunasInvalidas(ValueError):
 def listar_tabelas(pasta):
     return sorted((
         item.name for item in pasta.iterdir()
-        if item.is_file() and item.suffix.lower() in FORMATOS
-        and not item.name.startswith(("~$", ".~lock."))
+        if item.is_file() and not item.is_symlink() and item.suffix.lower() in FORMATOS
+        and not item.name.startswith(("~$", ".~lock.", ".ferias-"))
     ), key=lambda nome: (nome.casefold(), nome))
 
 
@@ -101,22 +102,29 @@ def parcelas_da_linha(linha, blocos, ods):
             yield dias, inicio, apresentacao
 
 
-def ler_tabela(caminho_config=Path("config.json"), *, config=None):
-    if config is None:
-        config = ler_config(caminho_config)
+def _arquivo_tabela(caminho_config, config):
     nome = config["arquivo"]
     if not isinstance(nome, str) or not nome or Path(nome).name != nome:
         raise ValueError("Informe em 'arquivo' somente o nome exato da tabela na pasta da configuração.")
     arquivo = caminho_config.parent / nome
+    if arquivo.is_symlink() or arquivo.parent.resolve().name.casefold() == "backups-ferias":
+        raise ValueError("Selecione uma planilha original na pasta do painel.")
     if not arquivo.is_file():
         encontrados = listar_tabelas(caminho_config.parent)
         raise FileNotFoundError(
             f"Tabela {nome!r} não encontrada. Ajuste 'arquivo' em {caminho_config.name}. "
             f"Planilhas na pasta: {', '.join(encontrados) or 'nenhuma'}."
         )
-    extensao = arquivo.suffix.lower()
-    if extensao not in FORMATOS:
+    if arquivo.suffix.lower() not in FORMATOS:
         raise ValueError("Formato inválido. Use .ods, .xlsx, .xlsm ou .csv.")
+    return arquivo
+
+
+def ler_tabela(caminho_config=Path("config.json"), *, config=None):
+    if config is None:
+        config = ler_config(caminho_config)
+    arquivo = _arquivo_tabela(caminho_config, config)
+    extensao = arquivo.suffix.lower()
     ods = extensao == ".ods"
     config = {**config, **config.get("por_formato", {}).get(extensao, {})}
     colunas = config.get("colunas")
@@ -127,7 +135,8 @@ def ler_tabela(caminho_config=Path("config.json"), *, config=None):
         raise ColunasInvalidas("Configure exatamente três blocos de parcela.")
     campos = {campo: indice_coluna(colunas[campo]) for campo in
               ("matricula", "nome", "dispensa", "recompensa", "p_grad", "unico") if campo in colunas}
-    obrigatorios = {"nome", "dispensa", "recompensa", "p_grad", "unico"} if ods else {"nome", "dispensa", "matricula"}
+    obrigatorios = ({"nome", "dispensa", "recompensa", "p_grad", "unico"}
+                    if ods or "unico" in campos else {"nome", "dispensa", "matricula"})
     if obrigatorios - campos.keys():
         raise ColunasInvalidas("Falta uma posição obrigatória na configuração da tabela.")
     campos_parcela = ("dias", "inicio", "apresentacao")
@@ -162,7 +171,7 @@ def ler_tabela(caminho_config=Path("config.json"), *, config=None):
             for numero_dados in range(max(numero, primeira), numero + repeticoes):
                 pessoas.append(processar_pessoa(
                     numero_dados, matricula, nome, blocos_lidos, valores["dispensa"],
-                    valor_recompensa=valores.get("recompensa"),
+                    valor_recompensa=valores.get("recompensa"), unico=valores.get("unico"),
                 ))
     if (ods or largura) and max(posicoes) >= largura:
         raise ColunasInvalidas(
@@ -170,6 +179,18 @@ def ler_tabela(caminho_config=Path("config.json"), *, config=None):
             f"mas a configuração aponta para a posição {max(posicoes) + 1}."
         )
     return pessoas
+
+
+def assinatura(arquivo):
+    antes = arquivo.stat()
+    resumo = sha256()
+    with arquivo.open("rb") as entrada:
+        for parte in iter(lambda: entrada.read(1024 * 1024), b""):
+            resumo.update(parte)
+    depois = arquivo.stat()
+    if (antes.st_mtime_ns, antes.st_size) != (depois.st_mtime_ns, depois.st_size):
+        raise ValueError("A tabela mudou durante a leitura.")
+    return resumo.hexdigest(), depois.st_mtime_ns
 
 
 class FonteTabela:
@@ -180,6 +201,8 @@ class FonteTabela:
         self.arquivo = None
         self.pessoas = None
         self.ultima_leitura = None
+        self.config = None
+        self.versao = None
 
     def listar(self):
         return listar_tabelas(self.caminho_config.parent)
@@ -191,9 +214,15 @@ class FonteTabela:
             if escolha not in self.listar():
                 raise FileNotFoundError(escolha)
             config["arquivo"] = escolha
+        arquivo = _arquivo_tabela(self.caminho_config, config)
+        versao = assinatura(arquivo)
         pessoas = ler_tabela(self.caminho_config, config=config)
+        if assinatura(arquivo) != versao:
+            raise ValueError("A tabela mudou durante a leitura.")
         if config["arquivo"] != anterior:
             salvar_config(self.caminho_config, config)
         self.arquivo = config["arquivo"]
+        self.config = config
+        self.versao = versao
         self.pessoas = pessoas
         self.ultima_leitura = datetime.now()
