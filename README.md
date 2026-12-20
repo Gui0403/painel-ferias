@@ -4,7 +4,9 @@ Aplicativo de desktop para acompanhar quem entra e quem volta de férias a parti
 
 **Painel de Férias · Desenvolvido por Gui0403 (Martinez) · 2026** · Licença MIT
 
-![Painel de Férias com 8 entradas e 6 apresentações em 10/12/2026 na demonstração fictícia](docs/painel-exemplo.png)
+![Demonstração do Painel de Férias com dados fictícios: abre na planilha de 2026, lista as planilhas da pasta e troca para 2025, mostra quem entra e quem se apresenta na semana, destaca os alertas de uma pessoa, edita uma parcela com prévia de apresentação e saldo, salva com backup, desfaz e termina na janela Sobre](docs/demo-painel-ferias.gif)
+
+Vídeo gravado da interface real com a demonstração fictícia ([MP4 com mais nitidez](docs/demo-painel-ferias.mp4)).
 
 ## Usar o executável (sem instalar nada)
 
@@ -142,6 +144,17 @@ A suíte usa dados fictícios e arquivos temporários. Execute na raiz do projet
 ## Gerar os executáveis
 
 Os executáveis são gerados pelo GitHub Actions (`.github/workflows/executaveis.yml`), cada um no próprio sistema, sem compilação cruzada: o Windows em `windows-latest` com PyInstaller em arquivo único e o Linux num contêiner Ubuntu 22.04 que monta a AppImage (`empacotamento/construir-linux.sh`). Antes de publicar, o fluxo roda a suíte de testes, abre o executável numa pasta fictícia com três anos (`python -m tests.ficticio PASTA`) e grava o SHA-256 de cada arquivo. No Linux, o teste repete a abertura sem rede em Ubuntu 22.04, Ubuntu 24.04, Debian 12 e Fedora 40.
+
+### Vídeo de demonstração
+
+O vídeo do topo é gerado por `ferramentas/gravar_demo.py`, que abre o painel de verdade numa pasta temporária só com dados fictícios, percorre as telas numa ordem fixa e monta o MP4 e o GIF em `docs/` com o ffmpeg. Para refazer o vídeo numa nova versão:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install imageio-ffmpeg
+.\.venv\Scripts\python.exe -B ferramentas\gravar_demo.py
+```
+
+O script recusa rodar se a planilha de demonstração não for a publicada (conferida pelo SHA-256) ou se aparecer na pasta temporária qualquer arquivo que ele não criou. Ele não aceita caminho de planilha: nunca usa planilhas reais.
 
 ## Licença
 

@@ -65,6 +65,8 @@ screenshots/
 *.webm
 !/docs/painel-exemplo.png
 !/empacotamento/painel-ferias.png
+!/docs/demo-painel-ferias.gif
+!/docs/demo-painel-ferias.mp4
 /publicacao-painel-ferias/
 /DEVLOG.md
 /DEVLOG.local.md
