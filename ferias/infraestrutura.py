@@ -11,21 +11,53 @@ from tempfile import NamedTemporaryFile
 
 from .dominio import ler_dias, processar_pessoa, texto
 from .ods import AbaAusente, ValorCalculado, linhas_ods
+from .pasta import FORMATOS, Preferencias, listar_tabelas, tabela_padrao
 
 
-FORMATOS = {".xlsx", ".xlsm", ".csv", ".ods"}
+def _blocos(*trios):
+    return [{"dias": d, "inicio": i, "apresentacao": a} for d, i, a in trios]
+
+
+# Mapeamento embutido, igual ao config.example.json. Um config.json na pasta, se existir, prevalece.
+CONFIG_PADRAO = {
+    "aba": "Férias",
+    "primeira_linha_dados": 2,
+    "colunas": {
+        "matricula": "A",
+        "nome": "B",
+        "blocos": _blocos(("C", "D", "E"), ("F", "G", "H"), ("I", "J", "K")),
+        "dispensa": "L",
+    },
+    "por_formato": {
+        ".ods": {
+            "aba": "dados",
+            "primeira_linha_dados": 5,
+            "colunas": {
+                "p_grad": "A",
+                "nome": "B",
+                "unico": "C",
+                "blocos": _blocos(("D", "E", "F"), ("G", "H", "I"), ("J", "K", "L")),
+                "dispensa": "AL",
+                "recompensa": "BL",
+            },
+        },
+    },
+}
 
 
 class ColunasInvalidas(ValueError):
     """As colunas configuradas não correspondem à tabela."""
 
 
-def listar_tabelas(pasta):
-    return sorted((
-        item.name for item in pasta.iterdir()
-        if item.is_file() and not item.is_symlink() and item.suffix.lower() in FORMATOS
-        and not item.name.startswith(("~$", ".~lock.", ".ferias-"))
-    ), key=lambda nome: (nome.casefold(), nome))
+class PastaSemPlanilhas(FileNotFoundError):
+    """Nenhuma planilha compatível na pasta de trabalho."""
+
+    def __init__(self, pasta):
+        super().__init__(
+            f"Nenhuma planilha .ods, .xlsx, .xlsm ou .csv em {pasta}. "
+            "Coloque o executável na mesma pasta das planilhas .ods de cada ano."
+        )
+        self.pasta = pasta
 
 
 def indice_coluna(coluna):
@@ -112,7 +144,7 @@ def _arquivo_tabela(caminho_config, config):
     if not arquivo.is_file():
         encontrados = listar_tabelas(caminho_config.parent)
         raise FileNotFoundError(
-            f"Tabela {nome!r} não encontrada. Ajuste 'arquivo' em {caminho_config.name}. "
+            f"Tabela {nome!r} não encontrada na pasta. "
             f"Planilhas na pasta: {', '.join(encontrados) or 'nenhuma'}."
         )
     if arquivo.suffix.lower() not in FORMATOS:
@@ -194,32 +226,63 @@ def assinatura(arquivo):
 
 
 class FonteTabela:
-    """Só troca a leitura em memória após validar e persistir a fonte escolhida."""
+    """Só troca a leitura em memória após validar a fonte escolhida.
 
-    def __init__(self, caminho_config):
-        self.caminho_config = caminho_config
+    A pasta de trabalho é a pasta de `caminho_config`. O config.json é opcional: sem ele,
+    vale o mapeamento embutido. A última escolha fica nas preferências do usuário.
+    """
+
+    def __init__(self, caminho_config, preferencias=None):
+        self.caminho_config = Path(caminho_config)
+        self.preferencias = Preferencias() if preferencias is None else preferencias
         self.arquivo = None
         self.pessoas = None
         self.ultima_leitura = None
         self.config = None
         self.versao = None
 
+    @property
+    def pasta(self):
+        return self.caminho_config.parent
+
+    def ler_config(self):
+        if self.caminho_config.is_file():
+            return ler_config(self.caminho_config)
+        return json.loads(json.dumps(CONFIG_PADRAO))
+
     def listar(self):
-        return listar_tabelas(self.caminho_config.parent)
+        return listar_tabelas(self.pasta)
+
+    def escolha_inicial(self, config, nomes):
+        if self.arquivo in nomes:
+            return self.arquivo
+        if isinstance(config.get("arquivo"), str) and self.caminho_config.is_file():
+            # Com config.json (modo antigo), ele decide; um nome ausente gera erro com a lista da pasta.
+            return config["arquivo"]
+        lembrada = self.preferencias.tabela(self.pasta)
+        return lembrada if lembrada in nomes else tabela_padrao(nomes)
 
     def carregar(self, escolha=None):
-        config = ler_config(self.caminho_config)
-        anterior = config["arquivo"]
+        config = self.ler_config()
+        nomes = self.listar()
         if escolha is not None:
-            if escolha not in self.listar():
+            if escolha not in nomes:
                 raise FileNotFoundError(escolha)
-            config["arquivo"] = escolha
+        elif self.arquivo is not None:
+            escolha = self.arquivo
+        else:
+            escolha = self.escolha_inicial(config, nomes)
+            if escolha is None:
+                raise PastaSemPlanilhas(self.pasta)
+        config["arquivo"] = escolha
         arquivo = _arquivo_tabela(self.caminho_config, config)
         versao = assinatura(arquivo)
         pessoas = ler_tabela(self.caminho_config, config=config)
         if assinatura(arquivo) != versao:
             raise ValueError("A tabela mudou durante a leitura.")
-        if config["arquivo"] != anterior:
+        self.preferencias.lembrar_tabela(self.pasta, escolha)
+        if self.caminho_config.is_file() and ler_config(self.caminho_config).get("arquivo") != escolha:
+            # Compatibilidade: quem usa config.json continua vendo a escolha gravada nele.
             salvar_config(self.caminho_config, config)
         self.arquivo = config["arquivo"]
         self.config = config

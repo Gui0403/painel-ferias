@@ -1,0 +1,95 @@
+# Gera os executáveis do Painel de Férias para Windows e Linux como artefatos do workflow.
+# Não cria release nem tag: a publicação é manual, depois da aprovação do Gui.
+name: Executáveis
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependências de build
+        run: python -m pip install --disable-pip-version-check -r requirements.txt "pyinstaller>=6.11,<7"
+      - name: Testes
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -B -m unittest discover -v
+      - name: Executável
+        shell: bash
+        run: |
+          pyinstaller --noconfirm empacotamento/painel-ferias.spec
+          VERSAO=$(python -B -c "import ferias; print(ferias.__version__)")
+          mkdir saida && cp dist/PainelFerias.exe "saida/PainelFerias-v$VERSAO-windows.exe"
+      - name: Conferência numa pasta com 3 anos fictícios, sem Python no PATH
+        shell: pwsh
+        run: |
+          python -B -m tests.ficticio limpo/Ferias
+          Copy-Item saida/*.exe limpo/Ferias/
+          $exe = (Get-ChildItem limpo/Ferias/*.exe).FullName
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch 'Python|hostedtoolcache' }) -join ';'
+          $env:PAINEL_FERIAS_DADOS = "$PWD/limpo/perfil"
+          Start-Process -FilePath $exe -ArgumentList "--verificar", "$PWD/resultado/windows" -Wait
+          Get-Content resultado/windows/verificacao.json
+          $r = Get-Content resultado/windows/verificacao.json | ConvertFrom-Json
+          if ($r.planilhas.Count -ne 3 -or $r.pessoas -ne 6 -or -not $r.credito) { exit 1 }
+      - name: SHA-256
+        shell: bash
+        run: cd saida && sha256sum * | tee SHA256SUMS-windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: painel-ferias-windows
+          path: |
+            saida/
+            resultado/
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: AppImage (Ubuntu 22.04 em contêiner)
+        run: |
+          mkdir -p saida
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/saida":/saida -w /src ubuntu:22.04 \
+            bash empacotamento/construir-linux.sh
+      - name: Conferência em contêineres limpos, sem Python e sem rede
+        run: |
+          python3 -B -m pip install -q -r requirements.txt
+          python3 -B -m tests.ficticio limpo
+          cp saida/*.AppImage empacotamento/testar-linux-limpo.sh limpo/
+          chmod +x limpo/*.AppImage
+          mkdir -p resultado && chmod 777 resultado
+          for imagem in ubuntu:22.04 ubuntu:24.04 debian:12 fedora:40; do
+            nome=$(echo "$imagem" | tr ':' '-')
+            # Base de desktop: só driver gráfico, X11, fontconfig e uma fonte. Depois, teste sem rede.
+            docker run --name "base-$nome" -v "$PWD/limpo":/ferias "$imagem" sh /ferias/testar-linux-limpo.sh preparar
+            docker commit "base-$nome" "painel-base:$nome" && docker rm "base-$nome"
+            docker run --rm --network none -v "$PWD/limpo":/ferias -v "$PWD/resultado":/resultado \
+              "painel-base:$nome" sh /ferias/testar-linux-limpo.sh "$nome"
+            test ! -s "resultado/$nome-faltando.txt"
+            python3 -c "import json,sys; v=json.load(open(sys.argv[1])); assert len(v['planilhas'])==3 and not v['erro'] and v['credito'] is True, v" "resultado/$nome/verificacao.json"
+          done
+      - name: Conferência com tela X11 real (Xvfb), sem rede
+        run: |
+          docker run --name xv painel-base:ubuntu-24.04 sh -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends xvfb xauth > /dev/null'
+          docker commit xv painel-xvfb && docker rm xv
+          docker run --rm --network none -e QT_QPA_PLATFORM=xcb -v "$PWD/limpo":/ferias -v "$PWD/resultado":/resultado painel-xvfb \
+            sh -c 'cd /ferias && xvfb-run -a -s "-screen 0 1280x800x24" ./PainelFerias-*-linux.AppImage --appimage-extract-and-run --verificar /resultado/xcb'
+          python3 -c "import json,sys; v=json.load(open(sys.argv[1])); assert len(v['planilhas'])==3 and not v['erro'] and v['credito'] is True, v" resultado/xcb/verificacao.json
+      - name: SHA-256
+        run: cd saida && sha256sum * | tee SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: painel-ferias-linux
+          path: |
+            saida/
+            resultado/

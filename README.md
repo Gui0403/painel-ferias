@@ -1,19 +1,58 @@
-# Painel Diário de Férias
+# Painel de Férias
 
-**Prévia em validação prática.** Aplicativo de desktop em Python e PySide6 para acompanhar o início e o retorno das férias e editar as parcelas de uma pessoa. O painel funciona localmente, sem servidor ou navegador. Ainda não há executáveis prontos para Windows ou Linux.
+Aplicativo de desktop para acompanhar quem entra e quem volta de férias a partir das planilhas de cada ano e para editar as parcelas de uma pessoa com prévia, backup e desfazer. Funciona no próprio computador, sem servidor, sem navegador e sem internet.
 
-![Painel com 8 entradas e 6 apresentações na demonstração fictícia](docs/painel-exemplo.png)
+**Painel de Férias · Desenvolvido por Gui0403 (Martinez) · 2026** · Licença MIT
 
-## Primeira execução
+![Painel de Férias com 8 entradas e 6 apresentações em 10/12/2026 na demonstração fictícia](docs/painel-exemplo.png)
+
+## Usar o executável (sem instalar nada)
+
+Baixe na página de [Releases](https://github.com/Gui0403/painel-ferias/releases) o arquivo do seu sistema. Python, PySide6 e o resto já vêm dentro do arquivo, e o painel funciona sem internet.
+
+| Sistema | Arquivo |
+| --- | --- |
+| Windows 10 ou 11 (64 bits) | `PainelFerias-v1.0.0-windows.exe` |
+| Linux x86-64 (Ubuntu 22.04, Debian 12, Fedora 40 ou mais novos) | `PainelFerias-v1.0.0-linux.AppImage` |
+
+1. Coloque o executável **na mesma pasta das planilhas** de cada ano, por exemplo `Férias/` com `Férias 2025.ods` e `Férias 2026.ods`. Valem `.ods`, `.xlsx`, `.xlsm` e `.csv`.
+2. Abra o executável. O seletor **Tabela** lista as planilhas da pasta em ordem de ano (as sem ano no nome ficam por último) e abre a do ano mais recente. Troque de ano pelo seletor, sem reiniciar.
+3. O painel lembra a última planilha escolhida no perfil do usuário (`~/.painel-ferias/`). Nada é gravado ao lado das planilhas, exceto os backups das edições em `backups-ferias/`.
+
+Se a pasta não tiver planilhas, o painel avisa e oferece **Escolher outra pasta**. Arquivos temporários do Excel e do LibreOffice (`~$…`, `.~lock…`), arquivos ocultos e a pasta `backups-ferias/` ficam fora da lista. Se uma planilha não abrir, o painel mostra o aviso e continua com a última leitura válida.
+
+### Windows: aviso do SmartScreen
+
+O executável não tem assinatura digital paga, então na primeira vez o Windows pode mostrar **"O Windows protegeu o computador"**. Clique em **Mais informações** e depois em **Executar assim mesmo**. Confira antes o SHA-256 do arquivo com o valor publicado nas notas da versão:
+
+```powershell
+Get-FileHash .\PainelFerias-v1.0.0-windows.exe -Algorithm SHA256
+```
+
+### Linux: AppImage
+
+Dê permissão de execução e abra pelo gerenciador de arquivos ou pelo terminal:
+
+```bash
+chmod +x PainelFerias-v1.0.0-linux.AppImage
+./PainelFerias-v1.0.0-linux.AppImage
+```
+
+Se o sistema não tiver FUSE (aparece um erro citando `libfuse.so.2`), rode `./PainelFerias-v1.0.0-linux.AppImage --appimage-extract-and-run`. O pacote traz as bibliotecas do Qt e usa do sistema só o que todo desktop Linux já tem: driver gráfico OpenGL, X11 (ou XWayland), fontconfig e glibc 2.35 ou mais nova.
+
+### Créditos
+
+Clique em **Sobre**, no rodapé, para ver nome, versão, ano, autor e licença. O rodapé mostra sempre: Painel de Férias · Desenvolvido por Gui0403 (Martinez) · 2026.
+
+## Rodar pelo código-fonte
 
 Baixe e extraia o projeto. Abra um terminal na pasta que contém `requirements.txt`. Use Python 3.10 ou posterior e uma sessão gráfica. A preparação cria um ambiente virtual e instala `openpyxl` e `PySide6`. Essa etapa pode precisar de internet.
 
 ### Windows
 
-No PowerShell, execute os três comandos em ordem. O primeiro cria a configuração da demonstração apenas se ainda não houver uma configuração local.
+No PowerShell, execute os dois comandos em ordem. Não é preciso `config.json`: o painel lista as planilhas da pasta do projeto, incluindo a demonstração.
 
 ```powershell
-if (-not (Test-Path -LiteralPath .\config.json)) { Copy-Item .\config.example.json .\config.json }
 .\Preparar-Ambiente.cmd
 .\Iniciar-Painel-Ferias.cmd
 ```
@@ -25,13 +64,12 @@ Os dois arquivos `.cmd` também funcionam com dois cliques. No uso diário, abra
 Use Bash, Python 3 com `venv` e `ensurepip`, e a biblioteca `libxcb-cursor.so.0`. No Debian ou Ubuntu com Python 3.12, se esses componentes faltarem, use `sudo apt install python3.12-venv libxcb-cursor0`. Ajuste a versão do pacote conforme `python3 --version`.
 
 ```bash
-cp -n config.example.json config.json
 chmod +x preparar-ambiente.sh iniciar-painel-ferias.sh
 ./preparar-ambiente.sh
 ./iniciar-painel-ferias.sh
 ```
 
-No uso diário, execute apenas `./iniciar-painel-ferias.sh`. Cada sistema usa seu próprio ambiente virtual. O Windows usa `.venv` e o Linux usa `.venv-linux`. A versão atual ainda precisa ser reconferida em uma distribuição Linux.
+No uso diário, execute apenas `./iniciar-painel-ferias.sh`. Cada sistema usa seu próprio ambiente virtual. O Windows usa `.venv` e o Linux usa `.venv-linux`.
 
 ## Experimente com dados fictícios
 
@@ -46,7 +84,7 @@ No uso diário, execute apenas `./iniciar-painel-ferias.sh`. Cada sistema usa se
 
 **Mantenha os dados reais fora do Git.** Para trabalhar com dados pessoais, use uma cópia extraída do projeto em uma pasta privada, sem controle de versão. Nunca substitua o arquivo de demonstração ou a captura pública por dados reais.
 
-Coloque uma cópia da sua tabela ao lado do `config.json`. No arquivo de configuração local, ajuste `arquivo` para o nome exato, sem caminho, e confira `aba`, `primeira_linha_dados` e `colunas`. Se houver uma entrada para a extensão em `por_formato`, ela tem prioridade. O seletor lista as tabelas da pasta e guarda a escolha no `config.json`.
+Com o executável, basta colocar as planilhas na mesma pasta: o mapeamento de colunas abaixo já vem embutido e nenhum `config.json` é necessário. Para outro layout, crie um `config.json` na pasta a partir de `config.example.json` e ajuste `aba`, `primeira_linha_dados` e `colunas`. Se houver uma entrada para a extensão em `por_formato`, ela tem prioridade. Quando existe `config.json`, o campo `arquivo` define a planilha inicial e o seletor guarda a escolha nele.
 
 Cada pessoa ocupa uma linha. Cada uma das três parcelas ocupa três colunas consecutivas com dias, início e apresentação. A coluna de apresentação indica o dia do retorno. O último dia de férias é a véspera.
 
@@ -100,3 +138,11 @@ A suíte usa dados fictícios e arquivos temporários. Execute na raiz do projet
 ```bash
 ./.venv-linux/bin/python -B -m unittest discover -v
 ```
+
+## Gerar os executáveis
+
+Os executáveis são gerados pelo GitHub Actions (`.github/workflows/executaveis.yml`), cada um no próprio sistema, sem compilação cruzada: o Windows em `windows-latest` com PyInstaller em arquivo único e o Linux num contêiner Ubuntu 22.04 que monta a AppImage (`empacotamento/construir-linux.sh`). Antes de publicar, o fluxo roda a suíte de testes, abre o executável numa pasta fictícia com três anos (`python -m tests.ficticio PASTA`) e grava o SHA-256 de cada arquivo. No Linux, o teste repete a abertura sem rede em Ubuntu 22.04, Ubuntu 24.04, Debian 12 e Fedora 40.
+
+## Licença
+
+MIT. Copyright (c) 2026 Gui0403. Veja [LICENSE](LICENSE).

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Abre o painel de dentro da AppImage. A pasta de trabalho vem de $APPIMAGE (ver ferias/pasta.py).
+AQUI="$(dirname "$(readlink -f "$0")")"
+export LD_LIBRARY_PATH="$AQUI/usr/lib/PainelFerias/_internal${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$AQUI/usr/lib/PainelFerias/PainelFerias" "$@"

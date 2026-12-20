@@ -51,7 +51,7 @@ def _conferir(fonte, versao):
         raise ErroEdicao("Escolha o arquivo original em vez de um link.")
     try:
         atual = assinatura(arquivo)
-        config = ler_config(fonte.caminho_config)
+        config = dict(fonte.ler_config(), arquivo=fonte.arquivo)
     except (OSError, ValueError):
         raise Conflito(MUDOU) from None
     if atual != versao or atual != fonte.versao or config != fonte.config:

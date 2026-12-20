@@ -9,12 +9,14 @@ from PySide6.QtCore import QDate, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -26,7 +28,9 @@ from .apresentacao import (PERIODOS, PESSOA_SEM_NOME, PREFIXO_RESTANTE_NEGATIVO,
 from .dialogo import EditorFerias, confirmar
 from .edicao import Conflito, ErroEdicao
 from .gravacao import abrir_edicao, desfazer, pode_desfazer
-from .infraestrutura import AbaAusente, ColunasInvalidas, FonteTabela
+from . import ANO, AUTOR, CREDITO, DESCRICAO, LICENCA, NOME, __version__
+from .infraestrutura import AbaAusente, ColunasInvalidas, FonteTabela, PastaSemPlanilhas
+from .pasta import Preferencias, listar_tabelas, pasta_trabalho
 from .tema import TEMA
 
 
@@ -179,13 +183,36 @@ def rotulo(texto="", estilo="", *, selecionavel=False):
     return componente
 
 
+def _tem_planilhas(pasta):
+    try:
+        return bool(listar_tabelas(pasta))
+    except OSError:
+        return False
+
+
+def pasta_inicial(preferencias):
+    """Pasta do executável; se ela não tiver planilhas, a pasta escolhida da última vez."""
+    pasta = pasta_trabalho()
+    if not _tem_planilhas(pasta):
+        alternativa = preferencias.pasta_alternativa(pasta)
+        if alternativa is not None and alternativa.is_dir() and _tem_planilhas(alternativa):
+            return pasta, alternativa
+    return pasta, pasta
+
+
 class PainelFerias(QMainWindow):
-    def __init__(self, caminho_config=Path(__file__).resolve().parent.parent / "config.json"):
+    def __init__(self, caminho_config=None, preferencias=None):
         super().__init__()
-        self.fonte = FonteTabela(caminho_config)
+        self.preferencias = Preferencias() if preferencias is None else preferencias
+        if caminho_config is None:
+            self.pasta_executavel, pasta = pasta_inicial(self.preferencias)
+            caminho_config = pasta / "config.json"
+        else:
+            self.pasta_executavel = Path(caminho_config).parent
+        self.fonte = FonteTabela(caminho_config, self.preferencias)
         self.em_colunas = None
 
-        self.setWindowTitle("Painel Diário de Férias")
+        self.setWindowTitle(NOME)
         self.setMinimumSize(490, 460)
         self.setStyleSheet(TEMA)
 
@@ -220,6 +247,7 @@ class PainelFerias(QMainWindow):
             secao.editar.connect(self.editar)
         layout.addWidget(self.alertas)
         layout.addStretch()
+        self.montar_rodape()
         self.ajustar_grade(1040)
         self.resize(1040, 760)
         self.atualizar()
@@ -231,7 +259,7 @@ class PainelFerias(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 2)
         layout.setSpacing(8)
         linha_titulo = QHBoxLayout()
-        linha_titulo.addWidget(rotulo("Painel Diário de Férias", "titulo"), 1)
+        linha_titulo.addWidget(rotulo(NOME, "titulo"), 1)
         self.atalho_alertas = QPushButton()
         self.atalho_alertas.setObjectName("atalhoAlertas")
         self.atalho_alertas.setToolTip("Ir para os detalhes dos alertas")
@@ -258,6 +286,18 @@ class PainelFerias(QMainWindow):
         self.erro = rotulo(estilo="erro", selecionavel=True)
         self.erro.hide()
         layout.addWidget(self.erro)
+        self.vazio = QFrame()
+        self.vazio.setObjectName("secao")
+        linha_vazio = QVBoxLayout(self.vazio)
+        linha_vazio.setContentsMargins(15, 12, 15, 12)
+        self.vazio_texto = rotulo(selecionavel=True)
+        linha_vazio.addWidget(self.vazio_texto)
+        escolher = QPushButton("Escolher outra pasta")
+        escolher.setObjectName("acaoPrincipal")
+        escolher.clicked.connect(self.escolher_pasta)
+        linha_vazio.addWidget(escolher, 0, Qt.AlignmentFlag.AlignLeft)
+        self.vazio.hide()
+        layout.addWidget(self.vazio)
 
         linha_data = QHBoxLayout()
         linha_data.setSpacing(6)
@@ -318,6 +358,39 @@ class PainelFerias(QMainWindow):
         self.sucesso.hide()
         layout.addWidget(self.sucesso)
         return cabecalho
+
+    def montar_rodape(self):
+        barra = self.statusBar()
+        barra.setSizeGripEnabled(False)
+        barra.setContentsMargins(14, 0, 14, 6)
+        self.credito = rotulo(CREDITO, "muted")
+        self.credito.setAccessibleName("Crédito do autor")
+        barra.addWidget(self.credito, 1)
+        sobre = QPushButton("Sobre")
+        sobre.setAccessibleName("Sobre o Painel de Férias")
+        sobre.clicked.connect(self.sobre)
+        barra.addPermanentWidget(sobre)
+
+    def texto_sobre(self):
+        return (f"<b>{NOME}</b><br>Versão {__version__} · {ANO}<br>"
+                f"Desenvolvido por {AUTOR}<br>Licença {LICENCA}<br><br>{DESCRICAO}")
+
+    def sobre(self):
+        QMessageBox.about(self, f"Sobre o {NOME}", self.texto_sobre())
+
+    def escolher_pasta(self):
+        escolhida = QFileDialog.getExistingDirectory(self, "Escolher a pasta das planilhas", str(self.fonte.pasta))
+        if not escolhida:
+            return
+        pasta = Path(escolhida)
+        if not _tem_planilhas(pasta):
+            self.vazio_texto.setText(
+                f"A pasta {pasta} também não tem planilhas .ods, .xlsx, .xlsm ou .csv. "
+                "Escolha a pasta onde estão as planilhas de cada ano.")
+            return
+        self.preferencias.lembrar_pasta(self.pasta_executavel, pasta)
+        self.fonte = FonteTabela(pasta / "config.json", self.preferencias)
+        self.carregar_fonte()
 
     def editar(self, linha):
         pessoa = next((p for p in self.fonte.pessoas or [] if p.linha == linha), None)
@@ -416,19 +489,28 @@ class PainelFerias(QMainWindow):
     def carregar_fonte(self, nome=None):
         self.sucesso.hide()
         self.pessoas.clear()
+        self.vazio.hide()
         try:
             self.fonte.carregar(nome)
+        except PastaSemPlanilhas:
+            self.erro.hide()
+            self.vazio_texto.setText(
+                "Nenhuma planilha encontrada nesta pasta. Coloque o executável na mesma pasta "
+                "das planilhas .ods de cada ano e abra de novo, ou escolha outra pasta.\n"
+                f"Pasta atual: {self.fonte.pasta}")
+            self.vazio.show()
         except (OSError, ValueError, TypeError, KeyError, LookupError, csv.Error,
                 BadZipFile, ParseError, OverflowError) as erro:
             if isinstance(erro, AbaAusente):
-                mensagem = "A tabela não tem a aba esperada. Confira o nome da aba no config.json."
+                mensagem = "A planilha não tem a aba esperada (nas .ods, a aba \"dados\"). Confira se é a planilha de férias."
             elif isinstance(erro, ColunasInvalidas):
                 mensagem = "As colunas da tabela não correspondem à configuração. Confira a ordem das colunas."
             elif isinstance(erro, FileNotFoundError):
                 mensagem = (str(erro) if erro.filename is None else
-                            "Não encontrei o config.json ou a tabela na pasta do painel.")
+                            "Não encontrei essa planilha na pasta. Ela pode ter sido movida ou renomeada.")
             else:
-                mensagem = "Não consegui carregar a tabela. Confira se o arquivo abre e se é possível ler as configurações."
+                mensagem = ("Não consegui ler essa planilha. Ela pode estar corrompida ou em outro formato. "
+                            "Confira se ela abre no Calc ou no Excel, ou escolha outra no seletor.")
             if self.fonte.pessoas is not None:
                 mensagem += " Continuo mostrando a última tabela lida."
             self.erro.setText(mensagem)

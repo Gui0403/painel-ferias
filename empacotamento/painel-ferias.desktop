@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Painel de Férias
+Comment=Acompanhe as férias a partir das planilhas de cada ano
+Exec=PainelFerias
+Icon=painel-ferias
+Categories=Office;
+Terminal=false
